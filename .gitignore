@@ -45,3 +45,6 @@ kiwix-desktop.pro.user
 
 # IDE files
 /.vscode
+
+# vcpkg package manager (system-level install, not part of the project)
+/vcpkg

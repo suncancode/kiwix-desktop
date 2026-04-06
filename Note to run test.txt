@@ -1,0 +1,42 @@
+The reason it fails to run immediately is because windows cannot find the dynamically linked libraries (DLLs) required by test.exe at runtime (such as MinGW's libstdc++-6.dll or GTest's .dll files). Since your compiler is not placed universally in your Windows System PATH, the .exe crashes immediately.
+
+Here is how you can set up your environment to run the test successfully.
+
+Solution 1: Temporarily update your PATH in PowerShell (Quickest)
+Before you run test.exe, tell PowerShell where to find the compiler and GTest DLLs by appending them to your environment variables for this specific terminal session.
+
+Run this line first:
+
+powershell
+$env:PATH += ";C:\msys64\mingw64\bin;C:\gtest\build\bin;C:\gtest\build\lib"
+
+cmd
+set PATH=%PATH%;C:\msys64\mingw64\bin;C:\gtest\build\bin;C:\gtest\build\lib
+
+
+Once you do that, you can run the executable normally:
+
+powershell
+.\test.exe
+(Note: You will have to do this every time you close and reopen your PowerShell window. I have tested this solution on your machine and it outputs the SimpleTest.SetupWorks success directly!).
+
+Solution 2: Set the Environment Variables Regionally (Permanent Fix)
+If you don't want to type that command every time you open PowerShell, add those folder paths to your actual Windows environment variables:
+
+Press Win + R, type sysdm.cpl, and hit Enter.
+Go to the Advanced tab and click on Environment Variables.
+Under User variables, scroll down and find the Path variable. Select it and click Edit.
+Click New and add C:\msys64\mingw64\bin.
+Click New again and add C:\gtest\build\bin (and C:\gtest\build\lib if necessary).
+Click OK on everything to save.
+Restart your VSCode and powershell terminal so the updated Path is applied.
+Solution 3: Copy the required DLLs (Portable Fix)
+If you still want it to run entirely isolated without changing paths, you can literally copy the DLLs from the missing directories and place them right next to test.exe inside your kiwix-desktop folder.
+
+Usually, this requires:
+
+libstdc++-6.dll (from C:\msys64\mingw64\bin)
+libgcc_s_seh-1.dll (from C:\msys64\mingw64\bin)
+libwinpthread-1.dll (from C:\msys64\mingw64\bin)
+gtest.dll and gtest_main.dll (from C:\gtest\build\bin or \lib)
+I recommend trying Solution 1 first! Let me know if everything prints correctly once you add the paths.
