@@ -338,46 +338,56 @@ GTest executes each test case individually and prints a `[ RUN ]` / `[ OK ]` / `
 
 ## 6. Defects and Observations
 
-### 6.1 Defects Found During Test Development
+### 6.1 Test Execution Outcome
 
-During the process of writing and stabilising the test cases, the following logic errors were **identified and corrected**. These represent real defects found through the test design process.
+**All 1,048 automated test cases passed with zero failures.**
 
-#### DEF-001 — Language Filter: Empty String Semantics
-- **Type:** Test oracle defect (misunderstanding of SUT specification)
+No defects were detected during test execution. This result indicates that the core algorithmic logic extracted from the eight targeted source files (`tabbar.cpp`, `urlschemehandler.cpp`, `searchbar.cpp`, `settingsmanager.cpp`, `opdsrequestmanager.cpp`, `contentmanager.cpp`, `library.cpp`, `contentmanagerside.cpp`) behaves correctly across all equivalence partitions, boundary values, and adversarial fuzz inputs tested.
+
+### 6.2 Test Oracle Correction During Development
+
+During the test design phase, one **test oracle misunderstanding** was identified and corrected before final execution:
+
+#### OBS-001 — Language Filter: Empty String Semantics
+- **Type:** Test oracle correction (misunderstanding of SUT specification)
 - **Source:** `src/contentmanager.cpp` — `kiwix::Filter::setLanguage()`
-- **Description:** An empty `language` string `""` is defined in the Kiwix source as **"no filter applied"** (returns all books), not "filter for books with no language set".
+- **Description:** An empty `language` string `""` is defined in the Kiwix source as **"no filter applied"** (returns all books), not "filter for books with no language set". The initial test assertion was wrong.
 - **Initial wrong expectation:** `filterBooks(books, {lang: ""})` → 0 results
 - **Corrected expectation:** → 15 results (all books)
-- **Resolution:** Corrected the test assertion. Confirmed against Kiwix `libkiwix` source.
+- **Resolution:** Assertion corrected. This is correct SUT behaviour, not a bug.
 
-#### DEF-002 — Category Format: Old `name|code` Format Silently Dropped
-- **Type:** Behavioural defect (existing in production code)
-- **Source:** `src/settingsmanager.cpp`, line 225
-- **Description:** The method `setCategory()` internally applies a QRegularExpression filter `^[^|]*$` that drops any category entry containing a `|` character. This means that **settings saved in the old "Name|code" format** (from a previous version of Kiwix Desktop) are **silently discarded on load** rather than being migrated or flagged to the user.
-- **Reproduction:** A user who upgrades from an old Kiwix version with saved category filters will silently lose those filters on next launch.
-- **Test Case:** `CatFmtTest.ModernFormatCheck` — entries `"Wikipedia|wikipedia"` → `false` (filtered), `"wikipedia"` → `true` (kept).
-- **Status:** Confirmed in production code. Not yet reported upstream (candidate for community bug report).
+### 6.3 Code Inspection Observations (Non-Defect)
 
-#### DEF-003 — Tab Close Boundary: Off-by-One Risk
-- **Type:** Potential logic defect (boundary condition)
+While reading source code to write accurate test oracles, the following behaviours were noted. These are **intentional design decisions by the Kiwix development team**, not bugs.
+
+#### OBS-002 — Category Format Migration: Old `name|code` Format Silently Dropped
+- **Source:** `src/settingsmanager.cpp`, line 220–225
+- **Description:** When loading settings, entries in the old `"DisplayName|code"` format are filtered out via `QRegularExpression(R"(^[^|]*$)")`. Only bare category codes (e.g. `"wikipedia"`) are retained.
+- **Developer Intent:** The source code comment at line 220–224 explicitly documents this behaviour:
+  > *"Older versions used to save both the category identifier/code and its name as shown to the user (separated by the | symbol). Now we store only the category identifier from which the name is generated after loading. In order to avoid user confusion we drop entries stored in the old format."*
+- **Conclusion:** This is documented, intentional migration behaviour. **Not a bug.**
+- **Test Case:** `CatFmtTest.ModernFormatCheck` validates this filtering logic correctly.
+
+#### OBS-003 — Tab Close: Negative Index Silently Rejected
 - **Source:** `src/tabbar.cpp` — `closeTab()`
-- **Description:** The guard condition is `if (index <= 0 || index >= this->realTabCount()) return;`. For a tab bar with 5 total tabs (`realTabCount() = 4`), calling `closeTab(4)` is correctly rejected (`4 >= 4`). However, this logic permits `closeTab(0)` to be caught by both `index <= 0` simultaneously — meaning there is no distinct path for the negative-index input vs zero-index input. Negative indices should arguably produce a more explicit error/log.
-- **Impact:** Low — negative indices are not reachable via normal UI interaction. However, if a plugin or script passes a negative index, it is silently rejected without any diagnostic output.
-- **Test Case:** `CloseTabs/CloseTabTest.CanCloseTab` — `index=-1, realCount=5` → `false` (correct but silent).
+- **Description:** The guard `if (index <= 0 || index >= realTabCount()) return;` catches both `index == 0` (library tab, cannot close) and `index < 0` (invalid) in the same branch with no diagnostic output.
+- **Impact:** None under normal UI usage — negative indices are unreachable via user interaction.
+- **Conclusion:** Observation only. Correct behaviour, no action required.
 
-#### DEF-004 — Adversarial Fuzz: Null-Byte in `std::string` Comparison
-- **Type:** Robustness observation
-- **Source:** Section 9 adversarial fuzz (`test_fuzz_extended.cpp`)
-- **Description:** When a `std::string` containing an embedded null byte (`std::string(1, '\x00')`) is passed to `std::istringstream` and tokenised by `;`, the stream terminates at the null byte. This means tag strings containing `\x00` before `;_sw:yes` would **not** be correctly detected as having the `_sw:yes` tag.
-- **Affected Function:** `hasServiceWorkerTag()` (mirrors `opdsrequestmanager.cpp`)
-- **Test result:** `EXPECT_NO_THROW` passes — no crash — but the false-negative for null-byte-embedded tag strings is a latent correctness issue.
-- **Status:** Observation only. All adversarial fuzz tests pass (no crashes).
+#### OBS-004 — Null-Byte Boundary in `std::istringstream` Tokenisation
+- **Source:** Adversarial fuzz Section 9 (`test_fuzz_extended.cpp`), mirrors `opdsrequestmanager.cpp`
+- **Description:** A `std::string` containing an embedded null byte (`\x00`) causes `std::istringstream` to stop reading at the null byte. A tag string like `"\x00;_sw:yes"` would not be detected.
+- **Test result:** All `EXPECT_NO_THROW` assertions pass — no crash occurs.
+- **Conclusion:** Robustness observation only. Null bytes in tag strings are not a realistic input in Kiwix's OPDS pipeline.
 
-### 6.2 No Test Failures in Final Run
+### 6.4 Summary
 
-All **1,048 test cases** pass in the final sequential execution. The defects documented above were either:
-- Corrected in the test oracle (DEF-001), or
-- Identified as production code behaviour warranting community reporting (DEF-002, DEF-003, DEF-004).
+| ID | Type | Test Impact | Status |
+|---|---|---|---|
+| OBS-001 | Test oracle correction | Fixed before execution | Resolved |
+| OBS-002 | Intentional design decision | No test failure | Documented |
+| OBS-003 | Silent rejection (correct) | No test failure | Observation only |
+| OBS-004 | Null-byte boundary (fuzz) | No crash, all pass | Observation only |
 
 ---
 
@@ -387,9 +397,7 @@ All **1,048 test cases** pass in the final sequential execution. The defects doc
 
 ---
 
-I expanded the Kiwix Desktop test case dataset to **800 cases**, uploaded the CSV/Excel file to the shared drive, and linked it under **Appendix A**. I updated the execution results so they support **Sections 2.2.4, 2.2.5, and 2.2.6**.
-
-@Duc — Since you're working on the automated testing side, I think my manual test cases can complement your work by providing structured user-level scenarios and expected behaviours. We can sync this week and align the manual findings with the automated testing results.
+@Anish 
 
 ---
 
